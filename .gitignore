@@ -4,6 +4,7 @@ __pycache__/
 .vscode/
 *.rtf
 outputs/
+vignette-space/generated/
 paper/
 src/*.py
 !src/main.py

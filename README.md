@@ -76,6 +76,19 @@ Provider selection is inferred from `model`:
 
 If running this script for an OpenAI model, ensure the openai package is available and the API key is set.
 
+### Exhaustive Vignette Space
+
+The canonical generator enumerates non-degenerate Boolean SEMs and writes one
+row per deduplicated vignette (variable-renaming orbit):
+
+```bash
+python vignette-space/vignette_space.py
+python vignette-space/evaluate_vignette_space.py
+```
+
+The `orbit_size` and `weight_named` columns are reference metadata only. They
+are not used when computing evaluation rates; each row is one vignette.
+
 
 
 ## Data

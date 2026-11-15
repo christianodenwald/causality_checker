@@ -101,6 +101,10 @@ def _local_dependence(
 
 def _is_more_deviant(vignette: Any, variable: str, value: int, contrast: int) -> bool:
     """Use the dataset's default-value encoding as Gallow's deviance ordering."""
+    ordered_pairs = getattr(vignette, "deviance_pairs", {}).get(variable)
+    if ordered_pairs is not None:
+        return (value, contrast) in ordered_pairs
+
     # todo: implement more general ordering in whole codebase
     # if no defaults are specified, assume 0 is the default value
     defaults = vignette.default_values.get(variable)
@@ -227,7 +231,7 @@ def _has_proper_causal_subnetwork(
             for candidate in _generate_networks_for_cause_tuple(
                 vignette.children, list(subset), effect_variable
             ):
-                if candidate >= network:
+                if not candidate < network:
                     continue
                 if _is_causal_network(
                     vignette, candidate, list(subset), effect_variable, productive=False

@@ -38,7 +38,7 @@ from main import (
 
 
 queries = load_queries(queries_path)
-vignettes = load_vignettes(vignettes_path, variables_path, filter_nl=True)
+vignettes = load_vignettes(vignettes_path, variables_path)
 
 
 ALLOWED_PROMPT_MODES = {'zero-shot', 'few-shot', 'cot'}
@@ -78,11 +78,13 @@ def _generate_text(model: str, prompt: str) -> str:
         except (ImportError, AttributeError) as exc:
             raise ImportError('openai package is required for OpenAI models. Install with: pip install openai') from exc
 
-        client = OpenAI(api_key=api_key)
+        client = OpenAI(
+            api_key=api_key,
+            base_url="https://elm.edina.ac.uk/api/v1"
+        )
         completion = client.chat.completions.create(
             model=provider_model,
             messages=[{'role': 'user', 'content': prompt}],
-            temperature=0,
         )
         return (completion.choices[0].message.content or '').strip()
 
@@ -141,6 +143,30 @@ def _parse_yes_no_response(raw_response: str, prefer_final_answer: bool = False)
     return None
 
 
+def _format_structural_model(vignette: Vignette) -> str:
+    equations = [
+        f'{variable} := {equation}'
+        for variable, equation in vignette.equations_str.items()
+        if isinstance(equation, str)
+    ]
+    if not equations:
+        raise ValueError(f'Vignette {vignette.model_id} has no structural equations.')
+
+    equation_text = '\n'.join(equations)
+    context = ', '.join(f'{variable}={value}' for variable, value in vignette.context.items())
+    return (
+        f'Structural causal model:\n'
+        f'Equations:\n{equation_text}\n'
+        f'Context: {context or "none"}'
+    )
+
+
+def _format_structural_question(query: Query) -> str:
+    if not query.cause or not query.effect:
+        raise ValueError(f'Query {query.query_id} is missing cause or effect values.')
+    return f'Does {query.cause} cause {query.effect}?'
+
+
 def _print_progress(current: int, total: int, prefix: str = 'Progress', bar_width: int = 28) -> None:
     """Render a single-line terminal progress bar with percentage and count."""
     if total <= 0:
@@ -181,8 +207,18 @@ def llm_answer(vignette: Vignette,
                query: Query,
                model: str,
                prompt: str = 'zero-shot',
-               gt: str = 'intuition') -> Optional[EvaluationResult]:
-    if query.query_text and vignette.vignette_text:
+               gt: str = 'intuition',
+               structural_only: bool = False) -> Optional[EvaluationResult]:
+    if structural_only:
+        scenario_text = _format_structural_model(vignette)
+        question_text = _format_structural_question(query)
+    elif query.query_text and vignette.vignette_text:
+        scenario_text = vignette.vignette_text
+        question_text = query.query_text
+    else:
+        return None
+
+    if scenario_text and question_text:
         prompt_mode = _normalize_prompt_mode(prompt)
 
         if prompt_mode == 'cot':
@@ -191,10 +227,10 @@ def llm_answer(vignette: Vignette,
                 Your task is to determine whether one event is an actual cause of another based on the given vignette.
 
                 Scenario:
-                {vignette.vignette_text}
+                {scenario_text}
 
                 Question:
-                {query.query_text}
+                {question_text}
 
                 Think through the facts step by step.
 
@@ -216,10 +252,10 @@ def llm_answer(vignette: Vignette,
                     Final: NO
 
                     Scenario:
-                    {vignette.vignette_text}
+                    {scenario_text}
 
                     Question:
-                    {query.query_text}
+                    {question_text}
                 """).strip()
                 retry_raw_response = _generate_text(model=model, prompt=retry_prompt)
                 retry_response_bool = _parse_yes_no_response(retry_raw_response, prefer_final_answer=True)
@@ -251,8 +287,8 @@ def llm_answer(vignette: Vignette,
 
                 Now analyze the following:
 
-                Vignette: {vignette.vignette_text}
-                Question: {query.query_text}
+                Vignette: {scenario_text}
+                Question: {question_text}
                 Answer:
             """).strip()
             raw_response = _generate_text(model=model, prompt=model_prompt)
@@ -262,8 +298,8 @@ def llm_answer(vignette: Vignette,
                     Your previous response did not follow the required output format.
                     Read the scenario and query, then respond with exactly one word and nothing else: Yes or No.
 
-                    Vignette: {vignette.vignette_text}
-                    Query: {query.query_text}
+                    Vignette: {scenario_text}
+                    Query: {question_text}
                     Answer:
                 """).strip()
                 retry_raw_response = _generate_text(model=model, prompt=retry_prompt)
@@ -280,10 +316,10 @@ def llm_answer(vignette: Vignette,
                 Do not output anything else.
 
                 Scenario:
-                {vignette.vignette_text}
+                {scenario_text}
 
                 Question:
-                {query.query_text}
+                {question_text}
             """).strip()
             raw_response = _generate_text(model=model, prompt=model_prompt)
             response_bool = _parse_yes_no_response(raw_response)
@@ -301,8 +337,7 @@ def llm_answer(vignette: Vignette,
                     groundtruth=query.groundtruth.get(gt),
                     details=f"LLM response: {raw_response}",
                 )
-    else:
-        return None
+    return None
 
 def run_llm_queries(vignettes: Dict[str, Vignette], 
                     queries: List[Query], 
@@ -312,7 +347,8 @@ def run_llm_queries(vignettes: Dict[str, Vignette],
                     save: bool = False,
                     result_scope: str = 'all',
                     model: str = 'llama3.2',
-                    prompt: str = 'zero-shot') -> pd.DataFrame:
+                    prompt: str = 'zero-shot',
+                    structural_only: bool = False) -> pd.DataFrame:
 
     records: List[Dict[str, Any]] = []
     unclear_query_ids: List[str] = []
@@ -343,6 +379,7 @@ def run_llm_queries(vignettes: Dict[str, Vignette],
             model=model,
             prompt=prompt_mode,
             gt=gt,
+            structural_only=structural_only,
         )
         # print("Result:", res.result)
         if res is not None:
@@ -381,7 +418,8 @@ def run_llm_queries(vignettes: Dict[str, Vignette],
         }
         suffix = scope_suffix_map.get(result_scope, result_scope)
         prompt_suffix = prompt_suffix_map.get(prompt_mode, f"_{prompt_mode.replace('-', '_')}")
-        out_path = OUTPUT_DIR / f'causality_results_{model}{prompt_suffix}_{gt}_{suffix}.csv'
+        structural_suffix = '_structural' if structural_only else ''
+        out_path = OUTPUT_DIR / f'causality_results_{model}{structural_suffix}{prompt_suffix}_{gt}_{suffix}.csv'
         df.to_csv(out_path, index=False)
         print(f"Results saved to {out_path}")
 
@@ -463,11 +501,24 @@ if __name__ == "__main__":
     # Uncomment for full-batch runs:
     # llm_results = run_llm_queries(vignettes=vignettes, queries=queries, gt='intuition', verbose=False, save=True, prompt='zero-shot', model=model)
     # llm_results_cot = run_llm_queries(vignettes=vignettes, queries=queries, gt='intuition', verbose=False, save=True, prompt='cot', model=model)
+    # Structural-only run (does not use vignette_text or query_text):
+    # llm_results_structural = run_llm_queries(
+    #     vignettes=vignettes,
+    #     queries=queries,
+    #     gt='intuition',
+    #     verbose=False,
+    #     save=True,
+    #     prompt='zero-shot',
+    #     model='gpt-6-astra',
+    #     structural_only=True,
+    # )
 
-    for model in ['llama3.2', 'gemma3', 'ministral-3', 'gpt-5.4']:
+    # for model in ['llama3.2', 'gemma3', 'ministral-3', 'gpt-5.4']:
     # for model in ['llama3.2']:
-        for prompt in ['zero-shot', 'few-shot', 'cot']:
+    for model in ['gpt-6-astra']:
+        # for prompt in ['zero-shot', 'few-shot', 'cot']:
+        for prompt in ['zero-shot']:
             print(f"\nRunning model {model} with prompt={prompt}...")
-            llm_results = run_llm_queries(vignettes=vignettes, queries=queries, gt='intuition', verbose=False, save=True, prompt=prompt, model=model)
+            llm_results = run_llm_queries(vignettes=vignettes, queries=queries, gt='intuition', verbose=False, save=True, prompt=prompt, model=model, structural_only=True)
 
 print()

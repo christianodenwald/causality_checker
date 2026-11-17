@@ -76,6 +76,27 @@ Provider selection is inferred from `model`:
 
 If running this script for an OpenAI model, ensure the openai package is available and the API key is set.
 
+To evaluate from the structural models instead of the natural-language descriptions, call
+`run_llm_queries(..., structural_only=True)`. This includes the model equations and
+context values in the prompt and constructs the question from the structured cause and
+effect fields. It also allows formal-only models without a `vignette_text` value to
+be evaluated:
+
+```python
+llm_results = run_llm_queries(
+    vignettes=vignettes,
+    queries=queries,
+    gt='intuition',
+    verbose=False,
+    save=True,
+    prompt='zero-shot',
+    model='gpt-6-astra',
+    structural_only=True,
+)
+```
+
+Structural-only outputs use a `_structural` filename suffix.
+
 ### Exhaustive Vignette Space
 
 The canonical generator enumerates non-degenerate Boolean SEMs and writes one
@@ -86,12 +107,8 @@ python vignette-space/vignette_space.py
 python vignette-space/evaluate_vignette_space.py
 ```
 
-The `orbit_size` and `weight_named` columns are reference metadata only. They
-are not used when computing evaluation rates; each row is one vignette.
 
-
-
-## Data
+# Data
 
 - `data/vignettes.csv`: deduplicated vignette text plus vignette-level descriptions
 - `data/models.csv`: SCM/formalization rows linked to `vignettes.csv`

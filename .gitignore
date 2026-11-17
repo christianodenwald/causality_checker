@@ -5,9 +5,12 @@ __pycache__/
 *.rtf
 outputs/
 vignette-space/generated/
+vignette-space/generated_nd/
+vignette-space/results_analysis/
 paper/
 src/*.py
 !src/main.py
 !src/llm.py
 !src/results.py
 !src/helpers.py
+*.png

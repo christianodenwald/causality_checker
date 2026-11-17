@@ -14,7 +14,7 @@ GENERATED_DIR = Path(__file__).resolve().parent / "generated"
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.helpers import setting_is_at_least_as_normal
-from src.theories.gallow import evaluate_gallow
+from src.theories.gallow import evaluate_gallow, evaluate_gallow_productive
 from src.theories.hp2015 import evaluate_hp2015
 
 
@@ -34,9 +34,10 @@ class GeneratedVignette:
 
         for variable, parents, table in equations:
             def equation(current_values, parents=parents, table=table):
-                row = 0
-                for parent in parents:
-                    row = 2 * row + current_values[parent]
+                row = sum(
+                    current_values[parent] << index
+                    for index, parent in enumerate(parents)
+                )
                 return int(table[row])
 
             self.equations[variable] = equation
@@ -66,7 +67,7 @@ def parse_args():
     parser.add_argument(
         "--output",
         type=Path,
-        default=GENERATED_DIR / "evaluation.csv",
+        help="Output CSV; defaults to evaluation.csv under --input-dir.",
     )
     parser.add_argument("--limit", type=int)
     return parser.parse_args()
@@ -153,6 +154,15 @@ def evaluate_row(row, structures, sems):
         effect_value=effect_value,
         subset_is_cause=lambda _variables, _values: False,
     )
+    gallow_productive = evaluate_gallow_productive(
+        vignette=vignette,
+        query=SimpleNamespace(effect_contrast=None),
+        cause_variables=cause_variables,
+        cause_values=cause_values,
+        effect_variable=effect,
+        effect_value=effect_value,
+        subset_is_cause=lambda _variables, _values: False,
+    )
     return {
         "instance_id": row["instance_id"],
         "structure_id": row["structure_id"],
@@ -160,13 +170,15 @@ def evaluate_row(row, structures, sems):
         "hp2015": hp["result"],
         "hp2015_normality": hp_normal["result"],
         "gallow": gallow["result"],
+        "gallow_productive": gallow_productive["result"],
     }
 
 
 def main():
     args = parse_args()
+    output = args.output or args.input_dir / "evaluation.csv"
     structures, sems = load_inputs(args.input_dir)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
 
     with (args.input_dir / "instances.csv").open(newline="", encoding="utf-8") as source:
         rows = list(csv.DictReader(source))
@@ -174,15 +186,16 @@ def main():
         rows = rows[:args.limit]
 
     results = [evaluate_row(row, structures, sems) for row in rows]
-    with args.output.open("w", newline="", encoding="utf-8") as target:
+    with output.open("w", newline="", encoding="utf-8") as target:
         writer = csv.DictWriter(target, fieldnames=list(results[0]) if results else [
             "instance_id", "structure_id", "sem_id",
             "hp2015", "hp2015_normality", "gallow",
+            "gallow_productive",
         ])
         writer.writeheader()
         writer.writerows(results)
 
-    print(f"Evaluated {len(results):,} deduplicated vignettes; wrote {args.output}")
+    print(f"Evaluated {len(results):,} deduplicated vignettes; wrote {output}")
 
 
 if __name__ == "__main__":

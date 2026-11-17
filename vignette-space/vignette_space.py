@@ -175,6 +175,14 @@ def iter_sems(n: int, pa, mode: str) -> Iterator[SEM]:
     return itertools.product(*choices)
 
 
+def is_standard_neuron_sem(sem: SEM, parents) -> bool:
+    """Return whether every endogenous equation is a standard ND equation."""
+    return all(
+        tt is None or tt in truth_tables(len(parents[v]), "neuron")
+        for v, tt in enumerate(sem)
+    )
+
+
 def relabel_sem(n: int, edges: Edges, pa, tts: SEM,
                 perm: tuple[int, ...]) -> tuple[Edges, SEM]:
     """Apply the renaming v -> perm[v] to an SEM. Values are unchanged;
@@ -556,6 +564,11 @@ def write_csvs(
             "cause_value": "".join(str((instance.world >> v) & 1) for v in cause),
             "effect": LETTERS[instance.query.Y],
             "effect_value": (instance.world >> instance.query.Y) & 1,
+            "all_causes_ancestors": instance.query.ancestors_ok,
+            "path_ok": instance.query.path_ok,
+            "standard_neuron_diagram": is_standard_neuron_sem(
+                instance.sem, instance.parents
+            ),
             "orbit_size": instance.orbit_size,
             "weight_named": instance.weight_named,
         })
@@ -587,7 +600,7 @@ def write_csvs(
 def generate(
     max_variables: int = 4,
     equations: str = "boolean",
-    queries: str = "relevant",
+    queries: str = "ancestors",
     verify: bool = True,
     output_dir: str | None = None,
 ) -> tuple[list[Instance], list[StructureStats]]:
@@ -607,10 +620,10 @@ def generate(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--max-variables", type=int, choices=(2, 3, 4), default=4)
+    parser.add_argument("--max-variables", type=int, choices=(2, 3, 4, 5), default=4)
     parser.add_argument("--equations", choices=("boolean", "boolean_all", "neuron", "neuron_all"),
                         default="boolean")
-    parser.add_argument("--queries", choices=("all", "ancestors", "relevant"), default="relevant")
+    parser.add_argument("--queries", choices=("all", "ancestors", "relevant"), default="ancestors")
     parser.add_argument(
         "--output-dir",
         default=str(Path(__file__).resolve().parent / "generated"),

@@ -1,6 +1,16 @@
-# Causality Checker
 
-Accompanying code for "A Comprehensive Collection of Vignettes for Actual Causation". Implements Halpern–Pearl 2005/2015 definitions and evaluates LLM causality judgments.
+# Exhaustive Vignette Space
+
+The canonical generator enumerates non-degenerate Boolean SEMs and writes one
+row per deduplicated vignette (variable-renaming orbit):
+
+```bash
+python vignette-space/vignette_space.py
+python vignette-space/evaluate_vignette_space.py
+```
+
+
+# Causality Checker
 
 ## Setup
 
@@ -97,16 +107,6 @@ llm_results = run_llm_queries(
 
 Structural-only outputs use a `_structural` filename suffix.
 
-### Exhaustive Vignette Space
-
-The canonical generator enumerates non-degenerate Boolean SEMs and writes one
-row per deduplicated vignette (variable-renaming orbit):
-
-```bash
-python vignette-space/vignette_space.py
-python vignette-space/evaluate_vignette_space.py
-```
-
 
 # Data
 
@@ -160,17 +160,4 @@ This appends entries to:
 - Version that the evaluation in the original paper was performed on.
 - 58 vignettes, 149 queries total. NL, deduplicated, and deduplicated+NL version available.
 
-
-# Citation
-Please cite as:
-
-```
-@inproceedings{dataset,
-  title = {A Comprehensive Collection of Vignettes for Actual Causation},
-  author = {Odenwald, Christian},
-  booktitle = {Fifth Conference on Causal Learning and Reasoning},
-  year = {2026},
-  url = {https://openreview.net/forum?id=BzcZ6URrXz},
-}
-```
 

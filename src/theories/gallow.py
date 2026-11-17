@@ -121,37 +121,20 @@ def _network_parents_and_nodes(network: Network) -> Tuple[Dict[str, Set[str]], S
     return parents, nodes
 
 
-def _path_exists(
-    children_map: Dict[str, List[str]],
-    start: str,
-    target: str,
-    allowed_edges: Optional[Network] = None,
-) -> bool:
-    for path in _generate_paths(children_map, start, target):
-        if allowed_edges is None or frozenset(path).issubset(allowed_edges):
-            return True
-    return False
-
-
 def _departure_return_pairs(
     vignette: Any,
     network: Network,
 ) -> Set[Tuple[str, str]]:
     """Find network departure/return pairs with an omitted route between them."""
     _, nodes = _network_parents_and_nodes(network)
-    network_children: Dict[str, List[str]] = {}
-    for parent, child in network:
-        network_children.setdefault(parent, []).append(child)
 
     pairs: Set[Tuple[str, str]] = set()
     for departure in nodes:
         for return_variable in nodes - {departure}:
-            if not _path_exists(network_children, departure, return_variable):
-                continue
             all_paths = _generate_paths(
                 vignette.children, departure, return_variable
             )
-            if any(not frozenset(path).issubset(network) for path in all_paths):
+            if any(not any(edge in network for edge in path) for path in all_paths):
                 pairs.add((departure, return_variable))
     return pairs
 
@@ -161,20 +144,28 @@ def _is_causal_network(
     network: Network,
     cause_variables: List[str],
     effect_variable: str,
-    productive: bool,
+    deviant_endpoints: Set[str] | frozenset[str] = frozenset(),
 ) -> Optional[Dict[str, Any]]:
     parents, nodes = _network_parents_and_nodes(network)
+    ordered_nodes = sorted(nodes)
     contrasts_by_variable: Dict[str, List[int]] = {}
-    for variable in nodes:
+    for variable in ordered_nodes:
         # A contrast may equal the actual value. The effect is restricted
         # separately below to require a distinct contrast.
         contrasts_by_variable[variable] = list(vignette.ranges[variable])
 
+    departure_return_variables = {
+        variable
+        for pair in _departure_return_pairs(vignette, network)
+        for variable in pair
+    }
+    must_be_deviant = departure_return_variables | set(deviant_endpoints)
+
     # Iterate over all combinations of contrasts for the network variables
     for contrast_values in itertools.product(
-        *(contrasts_by_variable[variable] for variable in nodes)
+        *(contrasts_by_variable[variable] for variable in ordered_nodes)
     ):
-        contrasts = dict(zip(nodes, contrast_values))
+        contrasts = dict(zip(ordered_nodes, contrast_values))
         if contrasts[effect_variable] == vignette.values_in_example[effect_variable]:
             continue
 
@@ -189,18 +180,6 @@ def _is_causal_network(
         if not valid:
             continue
 
-        # PRODUCTIVE NETWORK also requires deviant values along the whole network
-        # CAUSAL NETWORK only requires deviant values along the departure-return pairs
-        if productive:
-            deviant_variables = nodes
-        else:
-            deviant_variables = {
-                variable
-                for pair in _departure_return_pairs(
-                    vignette, network
-                )
-                for variable in pair
-            }
         if any(
             not _is_more_deviant(
                 vignette,
@@ -208,7 +187,7 @@ def _is_causal_network(
                 vignette.values_in_example[variable],
                 contrasts[variable],
             )
-            for variable in deviant_variables
+            for variable in must_be_deviant
         ):
             continue
 
@@ -234,7 +213,7 @@ def _has_proper_causal_subnetwork(
                 if not candidate < network:
                     continue
                 if _is_causal_network(
-                    vignette, candidate, list(subset), effect_variable, productive=False
+                    vignette, candidate, list(subset), effect_variable
                 ):
                     return True
     return False
@@ -249,6 +228,7 @@ def _evaluate_gallow_variant(
     effect_variable: str,
     effect_value: int,
     subset_is_cause: Callable[[List[str], List[int]], bool],
+    deviant_endpoints: Optional[Set[str]] = None,
 ) -> Dict[str, Any]:
     del query, subset_is_cause
 
@@ -275,7 +255,6 @@ def _evaluate_gallow_variant(
             "details": "Gallow theories require `vignette.children` adjacency map.",
         }
 
-    productive = theory_variant == "gallow_productive"
     if theory_variant not in {"gallow", "gallow_productive"}:
         raise ValueError(f"Unknown Gallow variant: {theory_variant}")
 
@@ -284,23 +263,16 @@ def _evaluate_gallow_variant(
     )
     for network in networks:
         witness = _is_causal_network(
-            vignette, network, cause_variables, effect_variable, productive=productive
+            vignette,
+            network,
+            cause_variables,
+            effect_variable,
+            deviant_endpoints=deviant_endpoints or frozenset(),
         )
         if witness is None:
             continue
         if _has_proper_causal_subnetwork(
             vignette, network, cause_variables, effect_variable
-        ):
-            continue
-
-        if productive and any(
-            not _is_more_deviant(
-                vignette,
-                variable,
-                vignette.values_in_example[variable],
-                witness["contrasts"][variable],
-            )
-            for variable in (set(cause_variables) | {effect_variable})
         ):
             continue
 
@@ -330,7 +302,9 @@ def evaluate_gallow(
     effect_variable: str,
     effect_value: int,
     subset_is_cause: Callable[[List[str], List[int]], bool],
+    deviant_endpoints: Optional[Set[str]] = None,
 ) -> Dict[str, Any]:
+    """Evaluate Gallow causation with an optional endpoint deviance constraint."""
     return _evaluate_gallow_variant(
         theory_variant="gallow",
         vignette=vignette,
@@ -340,6 +314,7 @@ def evaluate_gallow(
         effect_variable=effect_variable,
         effect_value=effect_value,
         subset_is_cause=subset_is_cause,
+        deviant_endpoints=deviant_endpoints,
     )
 
 
@@ -361,4 +336,5 @@ def evaluate_gallow_productive(
         effect_variable=effect_variable,
         effect_value=effect_value,
         subset_is_cause=subset_is_cause,
+        deviant_endpoints=set(cause_variables) | {effect_variable},
     )

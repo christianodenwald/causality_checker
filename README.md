@@ -31,7 +31,7 @@ For Ollama-based LLM evaluation: `brew install ollama && ollama pull MODEL`
 
 ## Usage
 
-### Theories of Actual Causation (HP2005/HP2015):
+### Theories of Actual Causation (HP2005/HP2015/Gallow):
 
 in ```src/main.py```:
 
@@ -66,6 +66,19 @@ Contrastive cause and effect values can be added in `queries.csv`in the respecti
 
 In HP-type theories, this will result in AC2 being restricted to c'=c\* and e'=e\* (i.e., in the counterfactual, C and E have to take the specific values c\* and e\* rather than just any values that differ from the actual values c and e). 
 In the case of binary variables (which most are), every cause is automatically contrastive.
+
+#### Gallow
+
+Gallow causation is available as `gallow` and `gallow_productive`, referring to the two definitions given in the 2021 paper. Other combinations of normal/deviant end/start points are also possible to add in the future.
+
+For example:
+
+```python
+df = evaluate_all_queries(vignettes, queries, theory='gallow', gt='intuition', save=True)
+```
+
+Gallow results are saved to `outputs/` with the theory name in the filename,
+for example `causality_results_gallow_intuition_all_queries.csv`.
 
 
 
